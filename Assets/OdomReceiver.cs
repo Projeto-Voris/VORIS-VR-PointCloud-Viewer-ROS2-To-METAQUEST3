@@ -1,12 +1,13 @@
 using UnityEngine;
 using Unity.Robotics.ROSTCPConnector;
-using Unity.Robotics.ROSTCPConnector.ROSGeometry; // Importação necessária para a conversão de eixos
-using PoseStampedMsg = RosMessageTypes.Geometry.PoseStampedMsg;
+using Unity.Robotics.ROSTCPConnector.ROSGeometry;
+// IMPORTANTE: Mudança para PoseWithCovarianceStampedMsg
+using PoseWithCovarianceStampedMsg = RosMessageTypes.Geometry.PoseWithCovarianceStampedMsg;
 
 public class OdomReceiver : MonoBehaviour
 {
     ROSConnection ros;
-    public string topicName = "/mavros/local_position/pose_unity";
+    public string topicName = "/Passive/slam/pose_cov";
 
     private Vector3 targetPosition;
     private Quaternion targetRotation;
@@ -16,14 +17,15 @@ public class OdomReceiver : MonoBehaviour
     void Start()
     {
         ros = ROSConnection.GetOrCreateInstance();
-        ros.Subscribe<PoseStampedMsg>(topicName, ReceivePose);
+        // Inscrevendo no tipo correto
+        ros.Subscribe<PoseWithCovarianceStampedMsg>(topicName, ReceivePose);
     }
 
-    void ReceivePose(PoseStampedMsg msg)
+    void ReceivePose(PoseWithCovarianceStampedMsg msg)
     {
-        // O .From<FLU>() converte automaticamente a posição e orientação do padrão ROS para o da Unity
-        targetPosition = msg.pose.position.From<FLU>();
-        targetRotation = msg.pose.orientation.From<FLU>();
+        // Precisamos acessar msg.pose.pose porque a covariância adiciona uma camada extra
+        targetPosition = msg.pose.pose.position.From<FLU>();
+        targetRotation = msg.pose.pose.orientation.From<FLU>();
 
         messageCount++;
         hasNewData = true;
@@ -33,11 +35,10 @@ public class OdomReceiver : MonoBehaviour
     {
         if (!hasNewData) return;
 
-        // Aplica posição local para respeitar a hierarquia da cena
         transform.localPosition = targetPosition;
         transform.localRotation = targetRotation;
 
-        Debug.Log($"[Msg #{messageCount}] Pose ROS aplicada nativamente.");
+        Debug.Log($"[Msg #{messageCount}] Pose Covariante aplicada.");
 
         hasNewData = false;
     }
