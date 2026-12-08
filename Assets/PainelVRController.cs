@@ -3,6 +3,7 @@ using UnityEngine.UI;
 using UnityEngine.XR.Interaction.Toolkit;
 using System.Collections.Generic;
 using UnityEngine.XR;
+using TMPro;
 
 public class PainelVRController : MonoBehaviour
 {
@@ -22,13 +23,16 @@ public class PainelVRController : MonoBehaviour
     public Toggle toggleDisparidade;
     public Button btnPrimeiraPessoa;
     public Button btnTerceiraPessoa;
+    public Button btnRecentralizar;        // Arraste: BtnRecentralizar
 
-    [Header("Controles - Tela Ajustes (Opcional)")]
+    [Header("Controles - Tela Ajustes")]
     public DisparityPointCloudRenderer scriptDisparidade; // Arraste: BLUEROV > SLAM (1)
     public Toggle toggleAcumular;
     public Toggle toggleModeloROV;
     public Slider sliderAmostragem;
+    public TMP_Text labelAmostragem;         // Arraste: LabelAmostragem
     public Slider sliderTaxaHz;
+    public TMP_Text labelTaxaHz;             // Arraste: LabelTaxaHz
     public Button botaoLimpar;
 
     [Header("Câmera e Posicionamento VR")]
@@ -40,16 +44,17 @@ public class PainelVRController : MonoBehaviour
     public float alturaTerceiraPessoa = 1.2f;
 
     private bool emPrimeiraPessoa = false;
-
     private ActionBasedContinuousMoveProvider moveProvider;
+    private bool botaoPressionadoAntes = false;
 
     void Start()
     {
         if (xrOrigin != null)
             moveProvider = xrOrigin.GetComponent<ActionBasedContinuousMoveProvider>();
 
-        // Inicia na aba Principal
+        // Inicia na aba Principal e destaca botão da 3ª pessoa como modo inicial
         AbrirAbaPrincipal();
+        AtualizarBotoesCamera();
 
         // Sincroniza o estado inicial dos Toggles com o que está ativo na cena
         if (toggleSLAM != null && objetoMapaSLAM != null)
@@ -75,6 +80,7 @@ public class PainelVRController : MonoBehaviour
         if (btnAbaAjustes != null) btnAbaAjustes.onClick.AddListener(AbrirAbaAjustes);
         if (btnPrimeiraPessoa != null) btnPrimeiraPessoa.onClick.AddListener(AtivarPrimeiraPessoa);
         if (btnTerceiraPessoa != null) btnTerceiraPessoa.onClick.AddListener(AtivarTerceiraPessoa);
+        if (btnRecentralizar != null) btnRecentralizar.onClick.AddListener(RecentralizarVisao);
 
         // Controles da Nuvem de Disparidade
         if (scriptDisparidade != null)
@@ -88,23 +94,47 @@ public class PainelVRController : MonoBehaviour
             if (sliderAmostragem != null)
             {
                 sliderAmostragem.value = scriptDisparidade.passoAmostragem;
-                sliderAmostragem.onValueChanged.AddListener(val => scriptDisparidade.passoAmostragem = Mathf.RoundToInt(val));
+                AtualizarTextoAmostragem(sliderAmostragem.value);
+                sliderAmostragem.onValueChanged.AddListener(val =>
+                {
+                    int passo = Mathf.RoundToInt(val);
+                    scriptDisparidade.passoAmostragem = passo;
+                    AtualizarTextoAmostragem(passo);
+                });
             }
 
             if (sliderTaxaHz != null)
             {
                 sliderTaxaHz.value = scriptDisparidade.taxaAtualizacaoHz;
-                sliderTaxaHz.onValueChanged.AddListener(val => scriptDisparidade.taxaAtualizacaoHz = val);
+                AtualizarTextoTaxaHz(sliderTaxaHz.value);
+                sliderTaxaHz.onValueChanged.AddListener(val =>
+                {
+                    scriptDisparidade.taxaAtualizacaoHz = val;
+                    AtualizarTextoTaxaHz(val);
+                });
             }
 
             if (botaoLimpar != null)
             {
-                botaoLimpar.onClick.AddListener(() => scriptDisparidade.SendMessage("LimparNuvem", SendMessageOptions.DontRequireReceiver));
+                botaoLimpar.onClick.AddListener(() =>
+                    scriptDisparidade.SendMessage("LimparNuvem", SendMessageOptions.DontRequireReceiver));
+            }
+        }
+        else
+        {
+            // Mesmo sem scriptDisparidade atribuído, atualiza os textos dos sliders
+            if (sliderAmostragem != null)
+            {
+                AtualizarTextoAmostragem(sliderAmostragem.value);
+                sliderAmostragem.onValueChanged.AddListener(AtualizarTextoAmostragem);
+            }
+            if (sliderTaxaHz != null)
+            {
+                AtualizarTextoTaxaHz(sliderTaxaHz.value);
+                sliderTaxaHz.onValueChanged.AddListener(AtualizarTextoTaxaHz);
             }
         }
     }
-
-    private bool botaoPressionadoAntes = false;
 
     void Update()
     {
@@ -133,12 +163,16 @@ public class PainelVRController : MonoBehaviour
     {
         if (telaPrincipal != null) telaPrincipal.SetActive(true);
         if (telaAjustes != null) telaAjustes.SetActive(false);
+        if (btnAbaPrincipal != null) btnAbaPrincipal.interactable = false;
+        if (btnAbaAjustes != null) btnAbaAjustes.interactable = true;
     }
 
     public void AbrirAbaAjustes()
     {
         if (telaPrincipal != null) telaPrincipal.SetActive(false);
         if (telaAjustes != null) telaAjustes.SetActive(true);
+        if (btnAbaPrincipal != null) btnAbaPrincipal.interactable = true;
+        if (btnAbaAjustes != null) btnAbaAjustes.interactable = false;
     }
 
     // --- Visibilidade das Camadas ---
@@ -154,10 +188,30 @@ public class PainelVRController : MonoBehaviour
 
     public void SetVisibilidadeModeloROV(bool ativo)
     {
-        if (objetoModeloROV != null) objetoModeloROV.SetActive(ativo);
+        if (objetoModeloROV != null)
+            objetoModeloROV.SetActive(!emPrimeiraPessoa && ativo);
+    }
+
+    // --- Atualização dos Labels dos Sliders ---
+    private void AtualizarTextoAmostragem(float valor)
+    {
+        if (labelAmostragem != null)
+            labelAmostragem.text = $"Amostragem: {Mathf.RoundToInt(valor)}x";
+    }
+
+    private void AtualizarTextoTaxaHz(float valor)
+    {
+        if (labelTaxaHz != null)
+            labelTaxaHz.text = $"Taxa: {Mathf.RoundToInt(valor)} Hz";
     }
 
     // --- Troca de Ponto de Vista (1ª e 3ª Pessoa) ---
+    private void AtualizarBotoesCamera()
+    {
+        if (btnPrimeiraPessoa != null) btnPrimeiraPessoa.interactable = !emPrimeiraPessoa;
+        if (btnTerceiraPessoa != null) btnTerceiraPessoa.interactable = emPrimeiraPessoa;
+    }
+
     public void AtivarPrimeiraPessoa()
     {
         if (xrOrigin == null || ancoraPrimeiraPessoa == null)
@@ -167,6 +221,11 @@ public class PainelVRController : MonoBehaviour
         }
 
         emPrimeiraPessoa = true;
+        AtualizarBotoesCamera();
+
+        // Oculta a malha 3D do ROV para não bloquear a visão embarcada
+        if (objetoModeloROV != null)
+            objetoModeloROV.SetActive(false);
 
         // Desativa voo livre pelo joystick enquanto embarcado no ROV
         if (moveProvider != null) moveProvider.enabled = false;
@@ -179,6 +238,11 @@ public class PainelVRController : MonoBehaviour
         if (xrOrigin == null) return;
 
         emPrimeiraPessoa = false;
+        AtualizarBotoesCamera();
+
+        // Restaura a malha 3D do ROV se o toggle estiver marcado
+        if (objetoModeloROV != null && toggleModeloROV != null)
+            objetoModeloROV.SetActive(toggleModeloROV.isOn);
 
         if (alvoBLUEROV != null)
         {
@@ -195,6 +259,14 @@ public class PainelVRController : MonoBehaviour
         ReposicionarPainelNaFrente();
     }
 
+    public void RecentralizarVisao()
+    {
+        if (emPrimeiraPessoa)
+            AtivarPrimeiraPessoa();
+        else
+            AtivarTerceiraPessoa();
+    }
+
     void LateUpdate()
     {
         if (emPrimeiraPessoa && xrOrigin != null && ancoraPrimeiraPessoa != null)
@@ -205,7 +277,7 @@ public class PainelVRController : MonoBehaviour
         }
     }
 
-    // Traz o painel para 1.2m à frente do olhar ao trocar de câmera para não perdê-lo
+    // Traz o painel para 1.2m à frente do olhar ao trocar de câmera ou apertar A/X
     public void ReposicionarPainelNaFrente()
     {
         if (cameraCabecaVR == null) return;
